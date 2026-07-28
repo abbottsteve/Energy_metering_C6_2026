@@ -251,18 +251,17 @@ bool RAK3172::rk_sendData(int port, String datahex)
 // Read one line from module (non-blocking after timeout)
 String RAK3172::rk_recvLine(unsigned long timeoutMs)
 {
-  static String lineBuf = "";
   unsigned long start = millis();
   while (millis() - start < timeoutMs) {
     if (_serial.available()) {
       char c = _serial.read();
       if (c == '\n') {
-        String line = lineBuf;
-        lineBuf = "";
+        String line = _recvBuf;
+        _recvBuf = "";
         line.trim();
         return line;
       } else if (c != '\r') {
-        lineBuf += c;
+        _recvBuf += c;
       }
     }
   }
@@ -339,6 +338,7 @@ bool RAK3172::rk_setUARTConfig(int UartPort, int Baud)
 // Send a raw command to the module, disabling echo on first use
 bool RAK3172::sendRawCommand(String cmd)
 {
+  _recvBuf = "";
   while (_serial.available()) { _serial.read(); }
   if (!_echo_off) {
     _echo_off = true;

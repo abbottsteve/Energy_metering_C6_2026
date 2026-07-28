@@ -131,6 +131,10 @@ void checkLoRaAsync() {
     line.trim();
     if (line.length() == 0) continue;
     if (line.startsWith("AT")) continue;
+    // Skip command responses — only handle unsolicited downlinks
+    if (line == "OK") continue;
+    if (line.startsWith("ERROR")) continue;
+    if (line.indexOf("TX_DONE") >= 0 || line.indexOf("TX_OK") >= 0 || line.indexOf("TX_FAIL") >= 0) continue;
     handleDownlink(line);
   }
 }
@@ -214,7 +218,9 @@ void setup() {
 }
 
 void loop() {
-  checkLoRaAsync();
+  if (loraState == IDLE) {
+    checkLoRaAsync();
+  }
 
   // Check join status every 5 minutes
   if (!lastJoinCheck || millis() - lastJoinCheck > 300000) {

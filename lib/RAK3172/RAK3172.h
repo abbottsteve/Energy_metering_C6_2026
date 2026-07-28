@@ -41,6 +41,7 @@ class RAK3172
     Stream& _serial;
     Stream& _serial1;
     bool _echo_off;
+    String _recvBuf;
     String _devADDR = "00112233";
     String _devEUI = "60C5A8FFFE000001";
     String _appEUI = "";
