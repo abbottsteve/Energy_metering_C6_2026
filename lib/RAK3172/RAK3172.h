@@ -29,6 +29,7 @@ class RAK3172
     bool rk_sendData(int port, String datahex);
     bool rk_isConfirm(int type);
     String rk_recvData(void);
+    String rk_recvLine(unsigned long timeoutMs);
     bool rk_initP2P(String FREQ, int SF, int BW, int CR, int PRlen, int PWR);
     bool rk_sendP2PData(char* datahex);
     String rk_recvP2PData(void);

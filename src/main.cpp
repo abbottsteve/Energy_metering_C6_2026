@@ -20,7 +20,12 @@ uint16_t dev_registry[9][2] = {
 
 bool relayState = false;
 unsigned long lastSend = 0;
-String loraLineBuf = "";
+unsigned long lastJoinCheck = 0;
+bool moduleJoined = false;
+enum { IDLE, SENDING, LISTENING } loraState = IDLE;
+unsigned long sendStart = 0;
+int sendRetries = 0;
+#define MAX_SEND_RETRIES 2
 
 String bytesToHex(uint8_t *buf, uint16_t len) {
   String out = "";
@@ -77,16 +82,56 @@ void handleDownlink(String data) {
   }
 }
 
-void checkLoRaAsync() {
-  // Non-blocking line reader — does NOT use rk_recvData (which blocks 3s)
-  while (Serial1.available()) {
-    char c = Serial1.read();
-    if (c == '\n') {
-      handleDownlink(loraLineBuf);
-      loraLineBuf = "";
-    } else if (c != '\r') {
-      loraLineBuf += c;
+void resetModule() {
+  Serial.println("[LoRa] +++ Resetting module +++");
+  RAKLoRa.sendRawCommand("ATZ");
+  delay(3000);
+  while (Serial1.available()) Serial1.read();
+  moduleJoined = false;
+  loraState = IDLE;
+}
+
+bool checkAndRejoin() {
+  RAKLoRa.sendRawCommand("AT+NJS=?");
+  String njs = RAKLoRa.rk_recvData();
+  if (njs.indexOf("NJS=1") >= 0) {
+    if (!moduleJoined) {
+      moduleJoined = true;
+      Serial.println("[LoRa] +++ Module is joined +++");
     }
+    return true;
+  }
+  moduleJoined = false;
+  Serial.println("[LoRa] --- Module not joined, attempting rejoin ---");
+  for (int attempt = 0; attempt < 2; attempt++) {
+    RAKLoRa.sendRawCommand("AT+JOIN");
+    for (int i = 0; i < 15; i++) {
+      String evt = RAKLoRa.rk_recvData();
+      if (evt.length() == 0) continue;
+      Serial.println("[LoRa]  <- " + evt);
+      if (evt.indexOf("JOINED") >= 0) {
+        moduleJoined = true;
+        Serial.println("[LoRa] +++ Rejoin successful +++");
+        return true;
+      }
+      if (evt.indexOf("JOIN_FAIL") >= 0 || evt.indexOf("ERROR") >= 0) break;
+    }
+    if (!moduleJoined) {
+      Serial.println("[LoRa] Rejoin attempt failed, resetting module...");
+      resetModule();
+      delay(2000);
+    }
+  }
+  return moduleJoined;
+}
+
+void checkLoRaAsync() {
+  while (Serial1.available()) {
+    String line = RAKLoRa.rk_recvLine(10);
+    line.trim();
+    if (line.length() == 0) continue;
+    if (line.startsWith("AT")) continue;
+    handleDownlink(line);
   }
 }
 
@@ -169,46 +214,74 @@ void setup() {
 }
 
 void loop() {
-  // 1. Non-blocking async downlink read (runs every loop, ~100ms)
   checkLoRaAsync();
 
-  // 2. Every 120s: read meter and send uplink
-  if (lastSend && millis() - lastSend < 120000) { delay(100); return; }
-  lastSend = millis();
-
-  Serial.println("[Sys] Read meter");
-  meter_reading();
-
-  uint8_t lppBuf[32]; uint16_t lppLen;
-  buildCayenneLPP(lppBuf, lppLen);
-  String hexPayload = bytesToHex(lppBuf, lppLen);
-  Serial.printf("[LoRa] CayenneLPP (%d bytes): %s\n", lppLen, hexPayload.c_str());
-
-  Serial.println("[LoRa] Sending data (AT+SEND=1:" + hexPayload + ") ...");
-  RAKLoRa.rk_sendData(1, hexPayload);
-  unsigned long sendStart = millis();
-  bool gotOk = false;
-  while (millis() - sendStart < 18000) {
-    String ret = RAKLoRa.rk_recvData();
-    if (ret.length()) {
-      if (ret.indexOf("OK") >= 0) {
-        if (!gotOk) {
-          Serial.println("[LoRa] +++ Message sent successfully +++");
-          gotOk = true;
-        }
-        continue;
-      }
-      if (ret.indexOf("ERROR") >= 0) {
-        Serial.println("[LoRa] --- Send failed ---");
-        break;
-      }
-      handleDownlink(ret);
-      if (ret.indexOf("RX_1") >= 0 || ret.indexOf("RX_2") >= 0 || ret.indexOf("RX_C") >= 0 || ret.indexOf("RECV") >= 0) {
-        Serial.println("[LoRa] Downlink received in post-send window");
-        break;
-      }
+  // Check join status every 5 minutes
+  if (!lastJoinCheck || millis() - lastJoinCheck > 300000) {
+    lastJoinCheck = millis();
+    if (!checkAndRejoin()) {
+      Serial.println("[LoRa] --- Skipping send, module not joined ---");
+      return;
     }
   }
-  if (!gotOk) Serial.println("[LoRa] No response from module");
-  else Serial.println("[LoRa] Send cycle complete");
+
+  // State machine for send cycle
+  switch (loraState) {
+    case IDLE:
+      if (lastSend && millis() - lastSend < 120000) return;
+      lastSend = millis();
+      Serial.println("[Sys] Read meter");
+      meter_reading();
+      {
+        uint8_t lppBuf[32]; uint16_t lppLen;
+        buildCayenneLPP(lppBuf, lppLen);
+        String hexPayload = bytesToHex(lppBuf, lppLen);
+        Serial.printf("[LoRa] CayenneLPP (%d bytes): %s\n", lppLen, hexPayload.c_str());
+        RAKLoRa.rk_sendData(1, hexPayload);
+      }
+      loraState = SENDING;
+      sendStart = millis();
+      sendRetries = 0;
+      break;
+
+    case SENDING:
+      if (millis() - sendStart > 18000) {
+        Serial.println("[LoRa] --- No response from module ---");
+        sendRetries++;
+        if (sendRetries >= MAX_SEND_RETRIES) {
+          resetModule();
+          checkAndRejoin();
+        }
+        loraState = IDLE;
+        break;
+      }
+      {
+        String ret = RAKLoRa.rk_recvData();
+        if (ret.length() == 0) break;
+        if (ret.indexOf("OK") >= 0) {
+          Serial.println("[LoRa] +++ Message sent successfully +++");
+          loraState = LISTENING;
+          sendStart = millis();
+        } else if (ret.indexOf("ERROR") >= 0) {
+          Serial.println("[LoRa] --- Send failed ---");
+          loraState = IDLE;
+        } else {
+          handleDownlink(ret);
+        }
+      }
+      break;
+
+    case LISTENING:
+      if (millis() - sendStart > 18000) {
+        Serial.println("[LoRa] Listen window closed");
+        loraState = IDLE;
+        break;
+      }
+      {
+        String ret = RAKLoRa.rk_recvData();
+        if (ret.length() == 0) break;
+        handleDownlink(ret);
+      }
+      break;
+  }
 }

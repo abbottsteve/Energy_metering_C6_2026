@@ -248,28 +248,46 @@ bool RAK3172::rk_sendData(int port, String datahex)
   return true;
 }
 
+// Read one line from module (non-blocking after timeout)
+String RAK3172::rk_recvLine(unsigned long timeoutMs)
+{
+  static String lineBuf = "";
+  unsigned long start = millis();
+  while (millis() - start < timeoutMs) {
+    if (_serial.available()) {
+      char c = _serial.read();
+      if (c == '\n') {
+        String line = lineBuf;
+        lineBuf = "";
+        line.trim();
+        return line;
+      } else if (c != '\r') {
+        lineBuf += c;
+      }
+    }
+  }
+  return "";
+}
+
 // RAK3172 RUI4 response reader
 // Filters echo lines (AT-prefixed), returns OK/ERROR/events
 String RAK3172::rk_recvData(void)
 {
-  _serial.setTimeout(1000);
   String result = "";
   unsigned long start = millis();
   while (millis() - start < 3000) {
-    if (_serial.available()) {
-      String line = _serial.readStringUntil('\n');
-      line.trim();
-      if (line.length() == 0) continue;
-      if (line.startsWith("AT")) continue;
-      if (result.length() > 0) result += "\n";
-      result += line;
-      if (result.indexOf("OK") >= 0 || result.indexOf("ERROR") >= 0 ||
-          result.indexOf("JOINED") >= 0 || result.indexOf("+EVT") >= 0 ||
-          result.indexOf("AT_BUSY") >= 0 || result.indexOf("AT_PARAM") >= 0 ||
-          result.indexOf("Initialization OK") >= 0 ||
-          result.indexOf("No switch work_mode") >= 0) {
-        break;
-      }
+    String line = rk_recvLine(200);
+    line.trim();
+    if (line.length() == 0) continue;
+    if (line.startsWith("AT")) continue;
+    if (result.length() > 0) result += "\n";
+    result += line;
+    if (result.indexOf("OK") >= 0 || result.indexOf("ERROR") >= 0 ||
+        result.indexOf("JOINED") >= 0 || result.indexOf("+EVT") >= 0 ||
+        result.indexOf("AT_BUSY") >= 0 || result.indexOf("AT_PARAM") >= 0 ||
+        result.indexOf("Initialization OK") >= 0 ||
+        result.indexOf("No switch work_mode") >= 0) {
+      break;
     }
   }
   result.trim();
