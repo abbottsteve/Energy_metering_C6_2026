@@ -19,13 +19,14 @@ uint16_t dev_registry[9][2] = {
 };
 
 bool relayState = false;
-unsigned long lastSend = 0;
+unsigned long lastTx = 0;
 unsigned long lastJoinCheck = 0;
 bool moduleJoined = false;
 enum { IDLE, SENDING, LISTENING } loraState = IDLE;
 unsigned long sendStart = 0;
 int sendRetries = 0;
 #define MAX_SEND_RETRIES 2
+#define TX_INTERVAL_MS 120000
 
 String bytesToHex(uint8_t *buf, uint16_t len) {
   String out = "";
@@ -212,7 +213,7 @@ void setup() {
     Serial.println("[LoRa] +++ Already joined LoRaWAN network +++");
   }
 
-  lastSend = millis() - 60000;
+  lastTx = millis() - 60000;
   delay(2000);
   Serial.println("[Sys] Ready - first reading in 1 minute");
 }
@@ -234,10 +235,11 @@ void loop() {
   // State machine for send cycle
   switch (loraState) {
     case IDLE:
-      if (lastSend && millis() - lastSend < 120000) return;
-      lastSend = millis();
+      if (lastTx && millis() - lastTx < TX_INTERVAL_MS) return;
+      sendStart = millis();
       Serial.println("[Sys] Read meter");
       meter_reading();
+      Serial.printf("[Sys] Meter read took %ums\n", millis() - sendStart);
       {
         uint8_t lppBuf[32]; uint16_t lppLen;
         buildCayenneLPP(lppBuf, lppLen);
@@ -258,6 +260,7 @@ void loop() {
           resetModule();
           checkAndRejoin();
         }
+        lastTx = millis();
         loraState = IDLE;
         break;
       }
@@ -270,6 +273,7 @@ void loop() {
           sendStart = millis();
         } else if (ret.indexOf("ERROR") >= 0) {
           Serial.println("[LoRa] --- Send failed ---");
+          lastTx = millis();
           loraState = IDLE;
         } else {
           handleDownlink(ret);
@@ -280,6 +284,7 @@ void loop() {
     case LISTENING:
       if (millis() - sendStart > 18000) {
         Serial.println("[LoRa] Listen window closed");
+        lastTx = millis();
         loraState = IDLE;
         break;
       }
