@@ -1,0 +1,19 @@
+[Unit]
+Description=Soft Energy Meter Frontend (Next.js)
+After=network.target
+
+[Service]
+Type=simple
+User=softmeter
+Group=softmeter
+WorkingDirectory=/var/www/softmeter/frontend
+ExecStart=/usr/bin/npm start
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+EnvironmentFile=/var/www/softmeter/frontend/.env
+StandardOutput=append:/var/log/softmeter/frontend.log
+StandardError=append:/var/log/softmeter/frontend.log
+
+[Install]
+WantedBy=multi-user.target
