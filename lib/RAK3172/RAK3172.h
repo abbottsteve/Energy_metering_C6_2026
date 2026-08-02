@@ -26,7 +26,7 @@ class RAK3172
     bool rk_setJoinMode(int mode);
     bool rk_joinLoRaNetwork(int timeout);
     String rk_getChannelList(void);
-    bool rk_sendData(int port, String datahex);
+    bool rk_sendData(int port, const char* datahex);
     bool rk_isConfirm(int type);
     String rk_recvData(void);
     String rk_recvLine(unsigned long timeoutMs);
@@ -36,6 +36,8 @@ class RAK3172
     String rk_checkDeviceStatus(void);
     bool rk_setUARTConfig(int UartPort, int Baud);
     bool sendRawCommand(String command);
+    bool sendRawCommand(const char* command);
+    void rk_resetEchoOff(void);
 
   private:
     Stream& _serial;

@@ -241,10 +241,12 @@ bool RAK3172::rk_isConfirm(int type)
 }
 
 // RAK3172 RUI4: AT+SEND=<port>:<hex_data>
-bool RAK3172::rk_sendData(int port, String datahex)
+// Builds the command in a stack buffer - no heap allocation, cannot truncate.
+bool RAK3172::rk_sendData(int port, const char* datahex)
 {
-  command = "AT+SEND=" + (String)port + ":" + datahex;
-  sendRawCommand(command);
+  char buf[96];
+  snprintf(buf, sizeof(buf), "AT+SEND=%d:%s", port, datahex);
+  sendRawCommand(buf);
   return true;
 }
 
@@ -335,8 +337,17 @@ bool RAK3172::rk_setUARTConfig(int UartPort, int Baud)
   return true;
 }
 
+void RAK3172::rk_resetEchoOff(void) {
+  _echo_off = false;
+}
+
 // Send a raw command to the module, disabling echo on first use
 bool RAK3172::sendRawCommand(String cmd)
+{
+  return sendRawCommand(cmd.c_str());
+}
+
+bool RAK3172::sendRawCommand(const char* cmd)
 {
   _recvBuf = "";
   while (_serial.available()) { _serial.read(); }
