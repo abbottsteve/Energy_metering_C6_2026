@@ -1,0 +1,48 @@
+menu "Energy Metering Configuration"
+    config METER_UART_NUM
+        int "Modbus UART number"
+        default 2
+        help "UART port for Modbus RTU (0, 1, or 2)"
+
+    config METER_TX_PIN
+        int "Modbus TX GPIO"
+        default 3
+
+    config METER_RX_PIN
+        int "Modbus RX GPIO"
+        default 2
+
+    config LORA_UART_NUM
+        int "LoRa UART number"
+        default 1
+
+    config LORA_TX_PIN
+        int "LoRa TX GPIO"
+        default 5
+
+    config LORA_RX_PIN
+        int "LoRa RX GPIO"
+        default 4
+
+    config LORA_RESET_PIN
+        int "LoRa Reset GPIO"
+        default 15
+
+    config RELAY_PIN
+        int "Relay GPIO"
+        default 22
+
+    config TX_INTERVAL_SEC
+        int "TX interval (seconds)"
+        default 300
+        help "Uplink interval in seconds"
+
+    config JOIN_RETRY_SEC
+        int "Join retry interval (seconds)"
+        default 30
+
+    config METER_READ_TIMEOUT_MS
+        int "Modbus read timeout (ms)"
+        default 1000
+
+endmenu
