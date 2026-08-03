@@ -1,0 +1,14 @@
+Linux debian server:
+	IP:  217.154.240.251
+ 	Password: QflYt7mOrLdl6Y
+ 	- use an aiavlable port to run the application and proxy it through the xisting ngnix proxy.
+ 	
+ 	
+# MQTT Settings
+	MQTT_Broker = "eu1.cloud.thethings.network"
+	MQTT_Port = 1883
+	MQTT_User = "433new@ttn"
+	MQTT_Password = "NNSXS.7ZZDZVXG6XIFBDL6BTMZYWYWM52FMXR72PJLGOA.IKFB7TQUEQWO5ZJ74PVM7ZMHCG4VX3S5PMLX7644V3KJGC5DFFXA"
+	MQTT_Topic = "v3/433new@ttn/devices/smart-energy-meter/up"
+ 
+ 

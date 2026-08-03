@@ -1,3 +1,3 @@
 idf_component_register(SRCS "cayennelpp.c"
                        INCLUDE_DIRS "."
-                       REQUIRES)
+                       REQUIRES meter_types)

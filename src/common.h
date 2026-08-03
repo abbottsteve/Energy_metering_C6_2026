@@ -7,6 +7,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "esp_err.h"
+#include "meter_types.h"
 
 #define METER_TASK_STACK_SIZE      (4096)
 #define LORAWAN_TASK_STACK_SIZE    (6144)
@@ -18,21 +19,6 @@
 #define METER_READ_TIMEOUT_MS      CONFIG_METER_READ_TIMEOUT_MS
 #define MAX_SEND_RETRIES           2
 #define SEND_TIMEOUT_MS            18000
-
-#define CAYENNE_LPP_MAX_SIZE       64
-
-typedef struct {
-    float frequency;
-    float voltage;
-    float current;
-    float active_power;
-    float reactive_power;
-    float apparent_power;
-    float power_factor;
-    float energy;
-    uint8_t failed_registers;
-    bool valid;
-} meter_data_t;
 
 typedef enum {
     LORA_IDLE,

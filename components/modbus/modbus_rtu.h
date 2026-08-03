@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "esp_err.h"
+#include "driver/uart.h"
 
 #define MODBUS_MAX_REGS 16
 
@@ -19,7 +20,6 @@ typedef struct {
     uart_port_t uart_num;
     uint32_t timeout_ms;
     uint8_t slave_id;
-    uint8_t buffer[256];
 } modbus_rtu_t;
 
 esp_err_t modbus_rtu_init(modbus_rtu_t *ctx, const modbus_rtu_config_t *config);

@@ -1,8 +1,10 @@
 menu "Energy Metering Configuration"
     config METER_UART_NUM
         int "Modbus UART number"
-        default 2
-        help "UART port for Modbus RTU (0, 1, or 2)"
+        default 0
+        help
+            UART port for Modbus RTU (0 or 1 on ESP32-C6;
+            UART_NUM_2 is the LP_UART and is not usable here)
 
     config METER_TX_PIN
         int "Modbus TX GPIO"
@@ -35,7 +37,8 @@ menu "Energy Metering Configuration"
     config TX_INTERVAL_SEC
         int "TX interval (seconds)"
         default 300
-        help "Uplink interval in seconds"
+        help
+            Uplink interval in seconds
 
     config JOIN_RETRY_SEC
         int "Join retry interval (seconds)"

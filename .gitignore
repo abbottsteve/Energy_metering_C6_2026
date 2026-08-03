@@ -3,3 +3,9 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+
+sdkconfig.esp32c6
+softmeter/backend/node_modules/
+softmeter/backend/dist/
+softmeter/frontend/tsconfig.tsbuildinfo
+backend/.~lock*

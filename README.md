@@ -8,7 +8,7 @@ ESP32-C6 reads an OR-WE-515 energy meter via Modbus RTU and transmits the data o
 
 | Component | Purpose |
 |---|---|
-| ESP32-C6-DevKitC-1 | Main MCU (Arduino framework, 8 MB flash) |
+| ESP32-C6-DevKitC-1 | Main MCU (ESP-IDF 5.2.1, 8 MB flash) |
 | RAK3172 (RUI 4.1.0) | LoRaWAN module on UART1, Class C |
 | OR-WE-515 | Single-phase energy meter via RS-485 (Modbus RTU) |
 | Relay (GPIO22) | Active LOW — LOW=ON, HIGH=OFF |
@@ -17,14 +17,14 @@ ESP32-C6 reads an OR-WE-515 energy meter via Modbus RTU and transmits the data o
 
 | Signal | ESP32-C6 GPIO | Connected to |
 |---|---|---|
-| LoRa TX | 5 (Serial1 TX) | RAK3172 RX |
-| LoRa RX | 4 (Serial1 RX) | RAK3172 TX |
+| LoRa TX | 5 (UART1 TX) | RAK3172 RX |
+| LoRa RX | 4 (UART1 RX) | RAK3172 TX |
 | LoRa Reset | 15 | RAK3172 RESET (active low) |
-| Modbus TX | 3 (SoftwareSerial) | RS-485 converter |
-| Modbus RX | 2 (SoftwareSerial) | RS-485 converter |
+| Modbus TX | 3 (UART0 TX) | RS-485 converter |
+| Modbus RX | 2 (UART0 RX) | RS-485 converter |
 | Relay | 22 | Relay module |
-| USB Serial | ttyACM0 (CH340, UART0) | Debug output (Serial0) |
-| USB-JTAG | ttyACM1 | Flashing only (esptool) |
+| USB Serial | ttyACM0 (CH340, UART0) | Console output (ESP-IDF UART console) |
+| USB-JTAG | ttyACM1 | Flashing + console mirror (USB-Serial-JTAG) |
 
 ---
 
@@ -145,45 +145,47 @@ Send a byte to LoRaWAN port 1:
 | `01` | Relay ON (GPIO22 LOW) |
 | `00` | Relay OFF (GPIO22 HIGH) |
 
-The MCU catches downlinks two ways:
-1. **Post-send window** — listens for 18 s after each uplink via `rk_recvData()`
-2. **Async loop** — non-blocking serial line reader (`checkLoRaAsync()`) catches `+EVT:RX_C:...` events every ~100 ms between send cycles
+The LoRaWAN task catches downlinks two ways:
+1. **Post-send window** — listens for 18 s after each uplink for `+EVT:TX_DONE`
+   and `+EVT:RX_*` events
+2. **Continuously** — unsolicited Class C downlinks (`+EVT:RX_C:...`) arriving
+   between send cycles are drained from the UART and parsed by `handle_downlink()`
 
 ---
 
 ## Build & Flash
 
 ```bash
-pio run --environment esp32c6 -t upload
+cd esp_idf_firmware
+pio run -t upload
 ```
 
-Debug output on `/dev/ttyACM0` (CH340 on UART0, `Serial0`) at 115200 baud.
-`upload_port` is `/dev/ttyACM1` (USB-Serial-JTAG); `monitor_port` is `/dev/ttyACM0`.
-
-> Note: `Serial` on this pioarduino C6 core maps to the USB-Serial-JTAG CDC,
-> which esptool needs for flashing and must not be held open. Firmware uses
-> `Serial0` (UART0/CH340) for debug output, keeping the JTAG port free for
-> uploads (opening ttyACM1 wedges the JTAG until a USB replug).
-
-### PlatformIO requirements
-
-- **platform**: `espressif32@55.3.35` (pioarduino fork)
-- **framework**: Arduino
-- **lib_deps**: `ModbusMaster`, `espsoftwareserial`
-- **build_flags**: `-DARDUINO_USB_CDC_ON_BOOT=1` (USB serial output)
+- **platform**: `espressif32@6.7.0`
+- **framework**: `espidf` (ESP-IDF 5.2.1)
+- **board**: `esp32-c6-devkitc-1` (8 MB flash, DIO)
+- `upload_port`: `/dev/ttyACM1` (USB-Serial-JTAG); if the JTAG port is wedged,
+  flash via the CH340 UART port instead:
+  `pio run -t upload --upload-port /dev/ttyACM0`
+- Console output at 115200 baud via the ESP-IDF console: primary on UART0/CH340
+  (`/dev/ttyACM0`), mirrored to the USB-Serial-JTAG on `/dev/ttyACM1`
 
 ---
 
 ## Project Structure
 
 ```
-lib/RAK3172/            RAK3172 RUI4 AT command library
-  ├── RAK3172.h
-  └── RAK3172.cpp
-src/
-  └── main.cpp          Application entry point
-platformio.ini          Build configuration
-boards/                 Custom board definitions
+esp_idf_firmware/
+  ├── platformio.ini      Build configuration (espidf)
+  ├── partitions.csv      Flash partition table (factory + 2 OTA slots)
+  ├── sdkconfig.defaults  Project Kconfig defaults
+  ├── src/                Application: main.c, meter_task.c, lorawan_task.c,
+  │                       Kconfig.projbuild (METER_UART_NUM, pins, intervals)
+  └── components/         ESP-IDF components
+      ├── modbus/         Modbus RTU master (UART driver)
+      ├── rak3172/        RAK3172 RUI4 AT command driver
+      ├── cayennelpp/     CayenneLPP payload builder
+      ├── nvs_utils/      NVS persistence helper
+      └── meter_types/    Shared meter data types
 ```
 
 ---
@@ -199,7 +201,7 @@ boards/                 Custom board definitions
 | Join re-check (while joined) | every 5 minutes |
 | Join re-check (while not joined) | every 30 seconds |
 | Post-send listen | 18 s |
-| Async downlink poll | ~100 ms |
+| Task loop tick | ~100 ms |
 
 > **Note:** A send only counts as successful when the module reports `+EVT:TX_DONE`
 > (the actual air-time transmission). `OK` alone means the command was accepted;
@@ -208,13 +210,12 @@ boards/                 Custom board definitions
 > even at SF12 (32-byte payload ≈ 1.5 s airtime ≈ 150 s off-air).
 
 > **Note:** This RAK3172's RUI 4.1.0 firmware answers `AT+NJS=?` in echo-style
-> format (`AT+NJS=0`/`AT+NJS=1`), which the library's `rk_recvData()` would
-> discard (it drops lines starting with `AT`). `checkAndRejoin()` therefore
-> parses raw lines via `rk_recvLine()` (`readNJSStatus()`), so a joined module
-> is detected correctly and no rejoin is issued every cycle.
+> format (`AT+NJS=0`/`AT+NJS=1`), so replies must be matched on the raw line
+> (see `rak3172_is_joined()`), otherwise a joined module would be sent a
+> rejoin every cycle.
 >
 > **Cadence:** uplink slots are anchored when each slot *starts*
-> (`nextTxAt = millis() + TX_INTERVAL_MS` before the meter read and TX), so the
+> (`next_tx_at = now + TX_INTERVAL_MS` before the meter read and TX), so the
 > meter-read duration, the 18 s listen window, and join checks never shift the
 > interval — consecutive uplinks leave the radio exactly 5 minutes apart.
 > Failed sends retry after 60 s; after a module reset + rejoin the first uplink
