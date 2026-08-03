@@ -5,7 +5,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
-#include "freertos/semphr.h"
 #include "esp_err.h"
 #include "meter_types.h"
 
@@ -20,31 +19,9 @@
 #define MAX_SEND_RETRIES           2
 #define SEND_TIMEOUT_MS            18000
 
-typedef enum {
-    LORA_IDLE,
-    LORA_JOINING,
-    LORA_SENDING,
-    LORA_LISTENING,
-    LORA_RESETTING
-} lorawan_state_t;
-
-typedef struct {
-    meter_data_t data;
-    bool has_data;
-    SemaphoreHandle_t mutex;
-} meter_queue_t;
-
-typedef struct {
-    uint8_t payload[CAYENNE_LPP_MAX_SIZE];
-    size_t len;
-    bool confirmed;
-} lorawan_tx_t;
-
 extern QueueHandle_t meter_queue;
-extern QueueHandle_t lorawan_tx_queue;
 extern TaskHandle_t meter_task_handle;
 extern TaskHandle_t lorawan_task_handle;
-extern SemaphoreHandle_t nvs_mutex;
 
 esp_err_t nvs_init(void);
 esp_err_t nvs_save_joined(bool joined);

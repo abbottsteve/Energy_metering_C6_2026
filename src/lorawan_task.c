@@ -52,7 +52,9 @@ static void bytes_to_hex(const uint8_t *buf, size_t len, char *out)
 }
 
 /* Downlink relay control: payload byte 1 -> relay ON, 0 -> relay OFF.
- * Relay is active-low. */
+ * Relay is active-low.
+ * RUI4 event format: +EVT:RX_1,<time>,<port>,<payload>,<rssi> - the payload
+ * is the 4th comma-separated field (some builds omit the trailing rssi). */
 static void handle_downlink(const char *line)
 {
     if (strstr(line, "RX_1") == NULL && strstr(line, "RX_2") == NULL &&
@@ -60,13 +62,31 @@ static void handle_downlink(const char *line)
         return;
     }
     ESP_LOGI(TAG, "*** Downlink received: %s ***", line);
-    const char *last_colon = strrchr(line, ':');
-    if (last_colon == NULL || last_colon[1] == '\0') return;
-    long val = strtol(last_colon + 1, NULL, 16);
-    if (val == 1) {
+
+    const char *fields[4] = { 0 };
+    const char *p = line;
+    int n = 0;
+    while (n < 4 && p != NULL) {
+        fields[n++] = p;
+        p = strchr(p, ',');
+        if (p != NULL) p++;
+    }
+    if (n < 2) return;
+    const char *payload = (n >= 4) ? fields[3] : fields[n - 1];
+    if (payload[0] == '0' && (payload[1] == 'x' || payload[1] == 'X')) payload += 2;
+
+    unsigned byte0 = 0;
+    for (int i = 0; i < 2; i++) {
+        byte0 <<= 4;
+        char c = payload[i];
+        if (c >= '0' && c <= '9') byte0 |= (unsigned)(c - '0');
+        else if (c >= 'a' && c <= 'f') byte0 |= (unsigned)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') byte0 |= (unsigned)(c - 'A' + 10);
+    }
+    if (byte0 == 1) {
         gpio_set_level(CONFIG_RELAY_PIN, 0);
         ESP_LOGI(TAG, "[Relay] +++ ON +++");
-    } else if (val == 0) {
+    } else if (byte0 == 0) {
         gpio_set_level(CONFIG_RELAY_PIN, 1);
         ESP_LOGI(TAG, "[Relay] --- OFF ---");
     }
@@ -97,7 +117,7 @@ static void reset_module(void)
     module_joined = false;
     lora_state = IDLE;
     send_retries = 0;
-    last_join_check = 0;
+    last_join_check = now_ms();
     next_tx_at = now_ms() + SEND_RETRY_MS;
     nvs_save_joined(false);
 }
@@ -157,7 +177,10 @@ esp_err_t lorawan_task_init(void)
     ESP_LOGI(TAG, "RAK3172 on UART%d TX=%d RX=%d reset=%d", LORA_UART_NUM,
              LORA_TX_PIN, LORA_RX_PIN, LORA_RESET_PIN);
 
-    ESP_ERROR_CHECK(rak3172_set_config(&rak));
+    err = rak3172_set_config(&rak);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "RAK3172 config failed (%s) - continuing, join will retry", esp_err_to_name(err));
+    }
 
     char resp[128];
     if (rak3172_send_cmd(&rak, "AT+VER=?", resp, sizeof(resp), 3000) == ESP_OK) {
@@ -176,14 +199,13 @@ esp_err_t lorawan_task_init(void)
                 module_joined = true;
                 nvs_save_joined(true);
                 ESP_LOGI(TAG, "+++ Joined LoRaWAN network +++");
+                break;
             } else {
                 ESP_LOGI(TAG, "Join attempt failed, retrying in 5s...");
                 vTaskDelay(pdMS_TO_TICKS(5000));
             }
         }
-        if (module_joined) {
-            ESP_LOGI(TAG, "+++ Joined LoRaWAN network +++");
-        } else {
+        if (!module_joined) {
             ESP_LOGI(TAG, "--- Join failed ---");
         }
     }
@@ -226,12 +248,15 @@ void lorawan_task(void *pvParameters)
             next_tx_at = now + TX_INTERVAL_MS;
             send_start = now;
 
+            /* Take the newest reading: meter pushes every 60s but TX only
+             * every TX_INTERVAL_MS, so drain the queue and keep the last. */
             meter_data_t md;
             if (xQueueReceive(meter_queue, &md, 0) != pdTRUE || !md.valid) {
                 ESP_LOGW(TAG, "No valid meter reading yet - skipping TX");
                 next_tx_at = now + SEND_RETRY_MS;
                 break;
             }
+            while (xQueueReceive(meter_queue, &md, 0) == pdTRUE) { }
 
             {
                 uint8_t lpp[CAYENNE_LPP_MAX_SIZE];

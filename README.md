@@ -59,7 +59,7 @@ ESP32-C6 reads an OR-WE-515 energy meter via Modbus RTU and transmits the data o
 
 ## Payload Format
 
-28-byte CayenneLPP (type `0x02` — Analog Input) sent on LoRaWAN port 1.
+32-byte CayenneLPP (8 channels × 4 bytes, type `0x02` — Analog Input) sent on LoRaWAN port 1.
 
 | Channel | Parameter | CayenneLPP type | Resolution | Encoded as |
 |---|---|---|---|---|

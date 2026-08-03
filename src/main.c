@@ -14,20 +14,14 @@
 static const char *TAG = "MAIN";
 
 QueueHandle_t meter_queue = NULL;
-QueueHandle_t lorawan_tx_queue = NULL;
 TaskHandle_t meter_task_handle = NULL;
 TaskHandle_t lorawan_task_handle = NULL;
-SemaphoreHandle_t nvs_mutex = NULL;
 
 static void init_queues(void)
 {
     meter_queue = xQueueCreate(2, sizeof(meter_data_t));
-    lorawan_tx_queue = xQueueCreate(4, sizeof(lorawan_tx_t));
-    nvs_mutex = xSemaphoreCreateMutex();
-    
+
     configASSERT(meter_queue);
-    configASSERT(lorawan_tx_queue);
-    configASSERT(nvs_mutex);
 }
 
 static void init_gpio(void)
